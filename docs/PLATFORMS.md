@@ -105,7 +105,7 @@ python install.py [SEÇENEKLER]
 | `--scope` | `global`, `project` | `global` | Kurulum/kaldırma kapsamını seçer. |
 | `--project-dir` | Dizin yolu | Geçerli çalışma dizini | `--scope project` için proje kökünü ayarlar. |
 | `--python` | Yürütülebilir yolu | `sys.executable` | MCP ve hook komutlarına yazılacak Python yolunu belirler. |
-| `--install-graphify` | Bayrak | `False` | `graphifyy` eksikse sormadan `pip install graphifyy` çalıştırır. |
+| `--install-graphify` | Bayrak | `False` | `graphifyy[mcp]` veya MCP bağımlılığı eksikse sormadan kurar. |
 | `--skip-deps-check` | Bayrak | `False` | Bağımlılık denetimini ve kurulum sonrası bildirimleri atlar. |
 | `--non-interactive` | Bayrak | `False` | İnteraktif istemleri devre dışı bırakır. |
 | `--uninstall` | Bayrak | `False` | Seçilen hedef ve kapsamdaki `agy-dev-team` kurulumunu kaldırır. |

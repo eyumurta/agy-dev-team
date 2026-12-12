@@ -105,7 +105,7 @@ python install.py [OPTIONS]
 | `--scope` | `global`, `project` | `global` | Sets installation/uninstall scope. |
 | `--project-dir` | Directory path | Current working directory | Sets project root for `--scope project`. |
 | `--python` | Executable path | `sys.executable` | Python path written into MCP and hook commands. |
-| `--install-graphify` | Flag | `False` | Runs `pip install graphifyy` automatically if missing. |
+| `--install-graphify` | Flag | `False` | Automatically installs `graphifyy[mcp]` if missing. |
 | `--skip-deps-check` | Flag | `False` | Skips dependency checks and post-install notices. |
 | `--non-interactive` | Flag | `False` | Disables interactive prompts. |
 | `--uninstall` | Flag | `False` | Removes `agy-dev-team` from the selected target(s) and scope. |

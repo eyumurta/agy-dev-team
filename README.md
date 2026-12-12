@@ -62,9 +62,9 @@ python install.py --target all --non-interactive --install-graphify
 ## Gereksinimler
 
 > [!IMPORTANT]
-> **Graphify (`graphifyy`) — Zorunlu:** Kod bilgi grafı ve MCP sunucusu (`graphify.serve`) için gereklidir:
+> **Graphify (`graphifyy[mcp]`) — Zorunlu:** Kod bilgi grafı ve MCP sunucusu (`graphify.serve`) için gereklidir:
 > ```bash
-> pip install graphifyy
+> pip install "graphifyy[mcp]"
 > ```
 > Kurulum sihirbazı eksikse tek onayla kurar veya `--install-graphify` bayrağıyla otomatik yükler.
 
@@ -113,7 +113,7 @@ python install.py --target all --non-interactive --install-graphify
 | `--scope {global,project}` | `global` | Ev dizinine (`global`) veya proje içine (`project`) kurulum. |
 | `--project-dir <yol>` | Geçerli dizin | `--scope project` kullanıldığında hedef proje kökü. |
 | `--python <yol>` | Aktif Python | MCP ve hook komutlarına yazılacak Python yürütücüsü. |
-| `--install-graphify` | Kapalı | `graphifyy` eksikse sormadan kurar. |
+| `--install-graphify` | Kapalı | `graphifyy[mcp]` eksikse sormadan kurar. |
 | `--skip-deps-check` | Kapalı | Bağımlılık denetimini ve bildirimleri atlar. |
 | `--non-interactive` | Kapalı | Kullanıcı girdisi beklemeden varsayılanlarla çalışır. |
 | `--uninstall` | Kapalı | Seçilen platform(lar)dan `agy-dev-team` bileşenlerini kaldırır. |

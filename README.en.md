@@ -62,9 +62,9 @@ python install.py --target all --non-interactive --install-graphify
 ## Requirements
 
 > [!IMPORTANT]
-> **Graphify (`graphifyy`) — Required:** Needed for the code knowledge graph and MCP server (`graphify.serve`):
+> **Graphify (`graphifyy[mcp]`) — Required:** Needed for the code knowledge graph and MCP server (`graphify.serve`):
 > ```bash
-> pip install graphifyy
+> pip install "graphifyy[mcp]"
 > ```
 > The installer prompts to install it if missing, or installs automatically with `--install-graphify`.
 
@@ -113,7 +113,7 @@ python install.py --target all --non-interactive --install-graphify
 | `--scope {global,project}` | `global` | Install into user home (`global`) or project directory (`project`). |
 | `--project-dir <path>` | Current directory | Target project root when using `--scope project`. |
 | `--python <path>` | Active Python | Python executable written into MCP server and hook commands. |
-| `--install-graphify` | Off | Automatically runs `pip install graphifyy` if missing. |
+| `--install-graphify` | Off | Automatically installs `graphifyy[mcp]` if missing. |
 | `--skip-deps-check` | Off | Skips dependency checks and post-install notices. |
 | `--non-interactive` | Off | Runs without waiting for user prompts. |
 | `--uninstall` | Off | Removes `agy-dev-team` components from selected target(s). |
