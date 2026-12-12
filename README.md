@@ -11,7 +11,7 @@
 ![Python](https://img.shields.io/badge/python-3.9%2B-3776ab?style=flat-square)
 ![Sıfır Bağımlılık](https://img.shields.io/badge/installer-zero%20dependencies-2ea44f?style=flat-square)
 
-**Yazar:** Muhammed Selim Erkühük · [Platform Referansı](docs/PLATFORMS.md) · [Sürüm Notları](CHANGELOG.md)
+**Yazar:** Muhammed Selim Erkühük · [Ajan Rehberi](docs/AGENTS.md) · [Platform Referansı](docs/PLATFORMS.md) · [Sürüm Notları](CHANGELOG.md)
 
 </div>
 
@@ -90,6 +90,8 @@ python install.py --target all --non-interactive --install-graphify
 | `doc-writer` | Yalnızca açık onayla README/API/CHANGELOG yazarı | `off` | — |
 | `researcher` | Opsiyonel Google NotebookLM RAG araştırmacısı | `auto` | `/researcher` |
 
+> Her ajanın rolü, tetiklenme eşiği ve araç sınırları için: [docs/AGENTS.md](docs/AGENTS.md)
+
 ## 3 Kademeli Akıllı Delegasyon
 
 | Kademe | Eşik | Davranış |
@@ -129,6 +131,6 @@ python install.py --target all --uninstall --non-interactive
 python install.py --target claude --scope project --project-dir /proje/yolu --uninstall
 ```
 
-Platformlara göre üretilen dosya yolları, frontmatter/TOML/JSON dönüşüm şeması ve idempotent merge işaretçileri için [docs/PLATFORMS.md](docs/PLATFORMS.md), sürüm geçmişi için [CHANGELOG.md](CHANGELOG.md) dosyasına bakın.
+Ayrıntılı ajan rehberi için [docs/AGENTS.md](docs/AGENTS.md), platformlara göre üretilen dosya yolları, frontmatter/TOML/JSON dönüşüm şeması ve idempotent merge işaretçileri için [docs/PLATFORMS.md](docs/PLATFORMS.md), sürüm geçmişi için [CHANGELOG.md](CHANGELOG.md) dosyasına bakın.
 
 </details>

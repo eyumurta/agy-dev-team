@@ -11,7 +11,7 @@
 ![Python](https://img.shields.io/badge/python-3.9%2B-3776ab?style=flat-square)
 ![Zero Dependencies](https://img.shields.io/badge/installer-zero%20dependencies-2ea44f?style=flat-square)
 
-**Author:** Muhammed Selim Erkühük · [Platform Reference](docs/PLATFORMS.en.md) · [Changelog](CHANGELOG.md)
+**Author:** Muhammed Selim Erkühük · [Agent Guide](docs/AGENTS.en.md) · [Platform Reference](docs/PLATFORMS.en.md) · [Changelog](CHANGELOG.md)
 
 </div>
 
@@ -90,6 +90,8 @@ python install.py --target all --non-interactive --install-graphify
 | `doc-writer` | Technical writer for README/API/CHANGELOG (explicit approval only) | `off` | — |
 | `researcher` | Optional Google NotebookLM RAG researcher | `auto` | `/researcher` |
 
+> Detailed roles, triggers, and tool boundaries for every agent: [docs/AGENTS.en.md](docs/AGENTS.en.md)
+
 ## 3-Tier Smart Delegation
 
 | Tier | Threshold | Behavior |
@@ -129,6 +131,6 @@ python install.py --target all --uninstall --non-interactive
 python install.py --target claude --scope project --project-dir /path/to/project --uninstall
 ```
 
-See [docs/PLATFORMS.en.md](docs/PLATFORMS.en.md) for generated file paths, frontmatter/TOML/JSON conversion schemas, and idempotent merge markers, and [CHANGELOG.md](CHANGELOG.md) for release notes.
+See [docs/AGENTS.en.md](docs/AGENTS.en.md) for the full agent guide, [docs/PLATFORMS.en.md](docs/PLATFORMS.en.md) for generated file paths, frontmatter/TOML/JSON conversion schemas, and idempotent merge markers, and [CHANGELOG.md](CHANGELOG.md) for release notes.
 
 </details>
