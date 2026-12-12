@@ -1,3 +1,5 @@
+🌐 **Türkçe** | [English](PLATFORMS.en.md)
+
 # Platform Dönüşüm ve Kurulum Referansı (`docs/PLATFORMS.md`)
 
 `install.py` betiği `bundle/` altındaki tek kaynak tanımlarını **Antigravity**, **Claude Code** ve **OpenAI Codex CLI** biçimlerine standart Python kütüphaneleriyle (sıfır harici bağımlılık) dönüştürür.
