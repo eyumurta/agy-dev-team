@@ -59,6 +59,28 @@ python install.py --target all --non-interactive --install-graphify
 
 ---
 
+## How to Use
+
+After installing, open Antigravity, Claude Code, or Codex and simply describe your task in plain language:
+
+1. **Automatic Routing (Recommended):** No special syntax needed — small tasks are solved directly, while larger multi-file or critical tasks are automatically delegated to the right specialist (`modular-coder`, `flutter-specialist`, `qa-tester`, `code-reviewer`).
+   ```text
+   Map this repository's architecture with Graphify and summarize the core modules
+   Add a new login service endpoint, run tests, and review the diff
+   Fix the layout overflow on this Flutter screen
+   ```
+2. **Direct Slash Commands (Optional):** Invoke a specific specialist directly when needed:
+   ```text
+   /dependency-mapper   # Build / update Graphify graph and run impact analysis
+   /master-planner      # Plan and orchestrate a complex task via 3-tier delegation
+   /modular-coder       # Implement target modules and create a local commit
+   /flutter-specialist  # Run Flutter/Dart layered architecture and analysis flow
+   /researcher          # Query NotebookLM notebooks with citations
+   ```
+3. **Documentation:** `doc-writer` runs only when you explicitly ask it to generate or update docs.
+
+---
+
 ## Requirements
 
 > [!IMPORTANT]

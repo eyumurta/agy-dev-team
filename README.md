@@ -59,6 +59,28 @@ python install.py --target all --non-interactive --install-graphify
 
 ---
 
+## Nasıl Kullanılır?
+
+Kurulumdan sonra Antigravity, Claude Code veya Codex oturumunuzu açıp doğrudan doğal dille görev vermeniz yeterlidir:
+
+1. **Otomatik Kullanım (Önerilen):** Özel bir komut yazmadan isteğinizi söyleyin; sistem işin boyutuna göre doğrudan çözer veya ilgili uzman ajanı (`modular-coder`, `flutter-specialist`, `qa-tester`, `code-reviewer`) kendisi devreye alır.
+   ```text
+   Bu projenin mimarisini Graphify ile çıkar ve kritik modülleri özetle
+   Login servisi için yeni bir endpoint ekle, test et ve incele
+   Bu Flutter ekranındaki layout taşmasını düzelt
+   ```
+2. **Doğrudan Slash Komutları (İsteğe Bağlı):** Belirli bir ajanı doğrudan çağırmak isterseniz:
+   ```text
+   /dependency-mapper   # Graphify bilgi grafını oluştur / güncelle / etki analizi yap
+   /master-planner      # Büyük görevi 3 kademeli delegasyonla planla
+   /modular-coder       # Hedef modülü kodla ve yerel commit al
+   /flutter-specialist  # Flutter/Dart mimari ve analiz akışını uygula
+   /researcher          # NotebookLM defterlerinden kaynaklı yanıt getir
+   ```
+3. **Dokümantasyon:** `doc-writer` yalnızca siz açıkça *"dokümantasyon oluştur"* dediğinizde çalışır.
+
+---
+
 ## Gereksinimler
 
 > [!IMPORTANT]
