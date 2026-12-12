@@ -170,7 +170,7 @@ def _python_from_cli_shebang(cli_path: str) -> str | None:
         first_line = Path(cli_path).read_bytes().splitlines()[0].decode("utf-8", errors="ignore").strip()
         if first_line.startswith("#!"):
             cand = first_line[2:].strip().split()[0]
-            if cand and Path(cand).is_file() and _python_has_module(cand, "graphify"):
+            if cand and Path(cand).is_file() and _python_has_module(cand, "graphify.serve"):
                 return cand
     except Exception:
         pass
@@ -178,11 +178,11 @@ def _python_from_cli_shebang(cli_path: str) -> str | None:
 
 
 def _find_graphify_python(home: Path, preferred_python: str) -> str | None:
-    if _python_has_module(preferred_python, "graphify"):
+    if _python_has_module(preferred_python, "graphify.serve"):
         return preferred_python
 
     managed_py = _venv_python_path(_get_managed_venv_dir(home))
-    if managed_py.is_file() and _python_has_module(str(managed_py), "graphify"):
+    if managed_py.is_file() and _python_has_module(str(managed_py), "graphify.serve"):
         return str(managed_py)
 
     for tool_root in (
@@ -191,7 +191,7 @@ def _find_graphify_python(home: Path, preferred_python: str) -> str | None:
         home / ".local" / "pipx" / "venvs",
     ):
         tool_py = _venv_python_path(tool_root / "graphifyy")
-        if tool_py.is_file() and _python_has_module(str(tool_py), "graphify"):
+        if tool_py.is_file() and _python_has_module(str(tool_py), "graphify.serve"):
             return str(tool_py)
 
     cli_path = shutil.which("graphify")
@@ -227,6 +227,8 @@ def _install_graphify_isolated(home: Path, base_python: str) -> str | None:
     venv_dir = _get_managed_venv_dir(home)
     venv_py = _venv_python_path(venv_dir)
     venv_dir.parent.mkdir(parents=True, exist_ok=True)
+    if venv_dir.exists() and not (venv_py.is_file() and _python_has_module(str(venv_py), "graphify.serve")):
+        shutil.rmtree(venv_dir, ignore_errors=True)
 
     # 1. uv mevcutsa (en hızlı ve sistem pip'ine bağımlı değil)
     uv_bin = shutil.which("uv")
@@ -235,16 +237,17 @@ def _install_graphify_isolated(home: Path, base_python: str) -> str | None:
         p1 = subprocess.run([uv_bin, "venv", str(venv_dir)], check=False)
         if p1.returncode == 0 and venv_py.is_file():
             p2 = subprocess.run([uv_bin, "pip", "install", "--python", str(venv_py), "graphifyy"], check=False)
-            if p2.returncode == 0 and _python_has_module(str(venv_py), "graphify"):
+            if p2.returncode == 0 and _python_has_module(str(venv_py), "graphify.serve"):
                 _link_graphify_cli(home, venv_dir)
                 return str(venv_py)
+        shutil.rmtree(venv_dir, ignore_errors=True)
 
     # 2. Standart python -m venv (PEP 668 externally-managed-environment hatasına takılmaz)
     print(f"-> Graphify izole sanal ortama kuruluyor (venv -> {venv_dir})...")
     p_venv = subprocess.run([base_python, "-m", "venv", str(venv_dir)], check=False)
     if p_venv.returncode == 0 and venv_py.is_file():
         p_pip = subprocess.run([str(venv_py), "-m", "pip", "install", "graphifyy"], check=False)
-        if p_pip.returncode == 0 and _python_has_module(str(venv_py), "graphify"):
+        if p_pip.returncode == 0 and _python_has_module(str(venv_py), "graphify.serve"):
             _link_graphify_cli(home, venv_dir)
             return str(venv_py)
 
@@ -260,7 +263,7 @@ def _install_graphify_isolated(home: Path, base_python: str) -> str | None:
 
     # 4. Son çare: standart pip install --user
     p_user = subprocess.run([base_python, "-m", "pip", "install", "--user", "graphifyy"], check=False)
-    if p_user.returncode == 0 and _python_has_module(base_python, "graphify"):
+    if p_user.returncode == 0 and _python_has_module(base_python, "graphify.serve"):
         return base_python
 
     return None
@@ -285,7 +288,7 @@ def check_dependencies(
 ) -> dict[str, object]:
     """Graphify, Flutter/Dart ve opsiyonel NotebookLM bağımlılıklarını denetler."""
     graphify_python = _find_graphify_python(home, base_python)
-    has_graphify = graphify_python is not None or shutil.which("graphify") is not None
+    has_graphify = graphify_python is not None
     has_flutter_sdk = shutil.which("flutter") is not None
     has_dart_sdk = shutil.which("dart") is not None
     has_agy_flutter_plugin = (home / ".gemini" / "config" / "plugins" / "flutter").is_dir()
