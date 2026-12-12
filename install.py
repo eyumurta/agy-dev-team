@@ -1,0 +1,589 @@
+#!/usr/bin/env python3
+"""Antigravity Dev Team — Çoklu Platform Kurulum Sihirbazı (Antigravity, Claude Code, OpenAI Codex)."""
+
+from __future__ import annotations
+
+import argparse
+import importlib.util
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+if sys.platform == "win32":
+    try:
+        if hasattr(sys.stdout, "reconfigure"):
+            sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+        if hasattr(sys.stderr, "reconfigure"):
+            sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
+
+REPO_ROOT = Path(__file__).resolve().parent
+BUNDLE_DIR = REPO_ROOT / "bundle"
+PLUGIN_NAME = "agy-dev-team"
+
+MD_START = "<!-- AGY-DEV-TEAM:START -->"
+MD_END = "<!-- AGY-DEV-TEAM:END -->"
+TOML_START = "# AGY-DEV-TEAM:MCP:START"
+TOML_END = "# AGY-DEV-TEAM:MCP:END"
+
+CLAUDE_TOOL_MAP = {
+    "read_file": "Read",
+    "view_file": "Read",
+    "write_file": "Write",
+    "edit_file": "Edit",
+    "grep_search": "Grep",
+    "find_by_name": "Glob",
+    "run_command": "Bash",
+    "search_web": "WebSearch",
+    "read_url_content": "WebFetch",
+}
+
+
+def get_home_dir() -> Path:
+    if os.name == "nt":
+        env_home = os.environ.get("USERPROFILE") or os.environ.get("HOME")
+        if env_home:
+            return Path(env_home)
+    else:
+        env_home = os.environ.get("HOME")
+        if env_home:
+            return Path(env_home)
+    return Path.home()
+
+
+def parse_frontmatter(text: str) -> tuple[dict[str, object], str]:
+    """Basit YAML frontmatter ayrıştırıcı (standart kütüphane, sıfır bağımlılık)."""
+    if not text.startswith("---"):
+        return {}, text
+    parts = re.split(r"(?m)^---\s*$", text, maxsplit=2)
+    if len(parts) < 3:
+        return {}, text
+    raw_meta, body = parts[1].strip(), parts[2].lstrip("\r\n")
+    meta: dict[str, object] = {}
+    current_list_key: str | None = None
+    for line in raw_meta.splitlines():
+        if not line.strip():
+            continue
+        list_match = re.match(r"^\s*-\s+(.+)$", line)
+        if list_match and current_list_key:
+            val = list_match.group(1).strip().strip('"').strip("'")
+            meta.setdefault(current_list_key, [])
+            if isinstance(meta[current_list_key], list):
+                meta[current_list_key].append(val)
+            continue
+        kv_match = re.match(r"^([A-Za-z0-9_-]+)\s*:\s*(.*)$", line)
+        if kv_match:
+            key, val = kv_match.group(1), kv_match.group(2).strip()
+            if val == "":
+                current_list_key = key
+                meta[key] = []
+            else:
+                current_list_key = None
+                cleaned = val.strip('"').strip("'")
+                if cleaned.lower() == "true":
+                    meta[key] = True
+                elif cleaned.lower() == "false":
+                    meta[key] = False
+                else:
+                    meta[key] = cleaned
+    return meta, body
+
+
+def merge_marked_block(existing: str, block_content: str, start_marker: str, end_marker: str) -> str:
+    wrapped = f"{start_marker}\n{block_content.strip()}\n{end_marker}"
+    pattern = re.compile(
+        re.escape(start_marker) + r".*?" + re.escape(end_marker),
+        flags=re.DOTALL,
+    )
+    if pattern.search(existing):
+        return pattern.sub(lambda _: wrapped, existing)
+    if existing.strip():
+        return existing.rstrip() + "\n\n" + wrapped + "\n"
+    return wrapped + "\n"
+
+
+def remove_marked_block(existing: str, start_marker: str, end_marker: str) -> str:
+    pattern = re.compile(
+        r"\n*" + re.escape(start_marker) + r".*?" + re.escape(end_marker) + r"\n*",
+        flags=re.DOTALL,
+    )
+    cleaned = pattern.sub("\n\n", existing).strip()
+    return (cleaned + "\n") if cleaned else ""
+
+
+def quote_cmd_path(path_str: str) -> str:
+    if " " in path_str:
+        return f'"{path_str}"'
+    return path_str
+
+
+def toml_escape_basic(value: str) -> str:
+    return value.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n")
+
+
+def toml_multiline(value: str) -> str:
+    safe = value.replace("\\", "\\\\").replace('"""', '\\"\\"\\"')
+    return f'"""\n{safe.strip()}\n"""'
+
+
+def check_dependencies(home: Path, interactive: bool, auto_install_graphify: bool) -> dict[str, bool]:
+    """Graphify, Flutter/Dart ve opsiyonel NotebookLM bağımlılıklarını denetler."""
+    has_graphify = (
+        importlib.util.find_spec("graphify") is not None
+        or shutil.which("graphify") is not None
+    )
+    has_flutter_sdk = shutil.which("flutter") is not None
+    has_dart_sdk = shutil.which("dart") is not None
+    has_agy_flutter_plugin = (home / ".gemini" / "config" / "plugins" / "flutter").is_dir()
+    has_notebooklm = importlib.util.find_spec("notebooklm_tools") is not None
+
+    print("\n=== Önkoşul ve Bağımlılık Denetimi ===")
+    print(f"  [{'OK' if has_graphify else 'EKSIK'}] Graphify (graphifyy) — kod bilgi grafı & MCP sunucusu")
+    print(f"  [{'OK' if has_flutter_sdk else 'BILGI'}] Flutter SDK — flutter-specialist için")
+    print(f"  [{'OK' if has_dart_sdk else 'BILGI'}] Dart SDK — dart analyze / dart mcp-server için")
+    print(f"  [{'OK' if has_agy_flutter_plugin else 'BILGI'}] Antigravity Resmi Flutter Eklentisi (~/.gemini/config/plugins/flutter)")
+    print(f"  [{'OK' if has_notebooklm else 'OPSIYONEL'}] NotebookLM CLI (notebooklm-mcp-cli) — researcher ajanı için")
+
+    if not has_graphify:
+        should_install = auto_install_graphify
+        if not should_install and interactive:
+            ans = input("\n[!] Graphify (graphifyy) yüklü değil. Şimdi 'pip install graphifyy' ile kurulsun mu? [E/h]: ").strip().lower()
+            should_install = ans in ("", "e", "evet", "y", "yes")
+        if should_install:
+            print("-> Graphify kuruluyor (pip install graphifyy)...")
+            proc = subprocess.run([sys.executable, "-m", "pip", "install", "graphifyy"], check=False)
+            has_graphify = proc.returncode == 0
+            if has_graphify:
+                print("  [OK] Graphify başarıyla kuruldu.")
+            else:
+                print("  [UYARI] Otomatik kurulum başarısız oldu. Manuel kurun: pip install graphifyy")
+
+    return {
+        "graphify": has_graphify,
+        "flutter_sdk": has_flutter_sdk,
+        "dart_sdk": has_dart_sdk,
+        "agy_flutter_plugin": has_agy_flutter_plugin,
+        "notebooklm": has_notebooklm,
+    }
+
+
+def build_combined_rules_md() -> str:
+    agents_md = (BUNDLE_DIR / "rules" / "AGENTS.md").read_text(encoding="utf-8").strip()
+    flutter_raw = (BUNDLE_DIR / "rules" / "flutter-auto-routing.md").read_text(encoding="utf-8")
+    _, flutter_body = parse_frontmatter(flutter_raw)
+    return f"{agents_md}\n\n---\n\n{flutter_body.strip()}"
+
+
+def _clean_dir_contents(directory: Path) -> None:
+    if not directory.exists():
+        return
+    for child in list(directory.iterdir()):
+        try:
+            if child.is_dir() and not child.is_symlink():
+                shutil.rmtree(child)
+            else:
+                child.unlink()
+        except PermissionError:
+            if child.is_dir():
+                _clean_dir_contents(child)
+
+
+def install_antigravity(home: Path, scope: str, project_dir: Path, python_exe: str) -> Path:
+    if scope == "project":
+        dest = project_dir / ".gemini" / "plugins" / PLUGIN_NAME
+    else:
+        dest = home / ".gemini" / "config" / "plugins" / PLUGIN_NAME
+
+    dest.mkdir(parents=True, exist_ok=True)
+    _clean_dir_contents(dest)
+
+    shutil.copy2(BUNDLE_DIR / "plugin.json", dest / "plugin.json")
+    for sub in ("agents", "skills", "rules", "scripts"):
+        shutil.copytree(BUNDLE_DIR / sub, dest / sub, dirs_exist_ok=True)
+
+    mcp_config = {
+        "mcpServers": {
+            "graphify": {
+                "command": python_exe,
+                "args": ["-u", "-m", "graphify.serve"],
+                "env": {
+                    "PYTHONIOENCODING": "utf-8",
+                    "PYTHONUTF8": "1",
+                },
+            }
+        }
+    }
+    (dest / "mcp_config.json").write_text(
+        json.dumps(mcp_config, indent=2, ensure_ascii=False) + "\n",
+        encoding="utf-8",
+    )
+
+    detect_script = str(dest / "scripts" / "detect_flutter_project.py")
+    hooks_config = {
+        "flutter-auto-detect": {
+            "SessionStart": [
+                {
+                    "type": "command",
+                    "command": f"{quote_cmd_path(python_exe)} {quote_cmd_path(detect_script)}",
+                    "timeout": 5,
+                }
+            ]
+        }
+    }
+    (dest / "hooks.json").write_text(
+        json.dumps(hooks_config, indent=2, ensure_ascii=False) + "\n",
+        encoding="utf-8",
+    )
+    return dest
+
+
+def uninstall_antigravity(home: Path, scope: str, project_dir: Path) -> None:
+    dest = (project_dir / ".gemini" / "plugins" / PLUGIN_NAME) if scope == "project" else (home / ".gemini" / "config" / "plugins" / PLUGIN_NAME)
+    if dest.exists():
+        shutil.rmtree(dest)
+        print(f"  [SILINDI] Antigravity eklentisi: {dest}")
+
+
+def convert_agent_to_claude(md_text: str) -> str:
+    meta, body = parse_frontmatter(md_text)
+    name = str(meta.get("name", "agent"))
+    raw_desc = str(meta.get("description", ""))
+    desc = re.sub(r"^\[Zorunlu Model:[^\]]+\]\s*", "", raw_desc).strip()
+    policy = str(meta.get("commandExecutionPolicy", "auto"))
+
+    claude_model = "sonnet" if name in ("master-planner", "modular-coder", "flutter-specialist") else "haiku"
+    raw_tools = meta.get("tools")
+    mapped_tools: list[str] = []
+    if isinstance(raw_tools, list):
+        for t in raw_tools:
+            mapped = CLAUDE_TOOL_MAP.get(str(t))
+            if mapped and mapped not in mapped_tools:
+                mapped_tools.append(mapped)
+
+    lines = [
+        "---",
+        f"name: {name}",
+        f'description: "{desc.replace(chr(34), chr(39))}"',
+        f"model: {claude_model}",
+    ]
+    if mapped_tools:
+        lines.append("tools:")
+        for t in mapped_tools:
+            lines.append(f"  - {t}")
+    if policy == "off":
+        lines.append("disallowedTools:")
+        lines.append("  - Bash")
+        if name == "code-reviewer":
+            lines.append("  - Write")
+            lines.append("  - Edit")
+    lines.append("---")
+    return "\n".join(lines) + "\n\n" + body.strip() + "\n"
+
+
+def install_claude(home: Path, scope: str, project_dir: Path, python_exe: str) -> Path:
+    base = (project_dir / ".claude") if scope == "project" else (home / ".claude")
+    agents_dir = base / "agents"
+    skills_dir = base / "skills"
+    agents_dir.mkdir(parents=True, exist_ok=True)
+    skills_dir.mkdir(parents=True, exist_ok=True)
+
+    for agent_file in sorted((BUNDLE_DIR / "agents").glob("*.md")):
+        converted = convert_agent_to_claude(agent_file.read_text(encoding="utf-8"))
+        (agents_dir / agent_file.name).write_text(converted, encoding="utf-8")
+
+    for skill_dir in sorted((BUNDLE_DIR / "skills").iterdir()):
+        if skill_dir.is_dir():
+            target_skill = skills_dir / skill_dir.name
+            if target_skill.exists():
+                shutil.rmtree(target_skill)
+            shutil.copytree(skill_dir, target_skill)
+
+    claude_md = (project_dir / "CLAUDE.md") if scope == "project" else (base / "CLAUDE.md")
+    existing_md = claude_md.read_text(encoding="utf-8") if claude_md.exists() else ""
+    merged_md = merge_marked_block(existing_md, build_combined_rules_md(), MD_START, MD_END)
+    claude_md.write_text(merged_md, encoding="utf-8")
+
+    settings_path = base / "settings.json"
+    settings: dict[str, object] = {}
+    if settings_path.exists():
+        try:
+            settings = json.loads(settings_path.read_text(encoding="utf-8"))
+        except Exception:
+            settings = {}
+    mcp_servers = settings.get("mcpServers")
+    if not isinstance(mcp_servers, dict):
+        mcp_servers = {}
+        settings["mcpServers"] = mcp_servers
+    mcp_servers["graphify"] = {
+        "command": python_exe,
+        "args": ["-u", "-m", "graphify.serve"],
+        "env": {
+            "PYTHONIOENCODING": "utf-8",
+            "PYTHONUTF8": "1",
+        },
+    }
+    settings_path.write_text(json.dumps(settings, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    return base
+
+
+def uninstall_claude(home: Path, scope: str, project_dir: Path) -> None:
+    base = (project_dir / ".claude") if scope == "project" else (home / ".claude")
+    for agent_file in (BUNDLE_DIR / "agents").glob("*.md"):
+        target = base / "agents" / agent_file.name
+        if target.exists():
+            target.unlink()
+    for skill_dir in (BUNDLE_DIR / "skills").iterdir():
+        if skill_dir.is_dir():
+            target = base / "skills" / skill_dir.name
+            if target.exists():
+                shutil.rmtree(target)
+    claude_md = (project_dir / "CLAUDE.md") if scope == "project" else (base / "CLAUDE.md")
+    if claude_md.exists():
+        cleaned = remove_marked_block(claude_md.read_text(encoding="utf-8"), MD_START, MD_END)
+        claude_md.write_text(cleaned, encoding="utf-8")
+    settings_path = base / "settings.json"
+    if settings_path.exists():
+        try:
+            settings = json.loads(settings_path.read_text(encoding="utf-8"))
+            if isinstance(settings.get("mcpServers"), dict) and "graphify" in settings["mcpServers"]:
+                del settings["mcpServers"]["graphify"]
+                settings_path.write_text(json.dumps(settings, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        except Exception:
+            pass
+    print(f"  [SILINDI] Claude Code bileşenleri temizlendi: {base}")
+
+
+def convert_agent_to_codex_toml(md_text: str) -> str:
+    meta, body = parse_frontmatter(md_text)
+    name = str(meta.get("name", "agent"))
+    raw_desc = str(meta.get("description", ""))
+    desc = re.sub(r"^\[Zorunlu Model:[^\]]+\]\s*", "", raw_desc).strip()
+    policy = str(meta.get("commandExecutionPolicy", "auto"))
+    sandbox = "read-only" if policy == "off" else "workspace-write"
+
+    return (
+        f'name = "{toml_escape_basic(name)}"\n'
+        f'description = "{toml_escape_basic(desc)}"\n'
+        f'sandbox_mode = "{sandbox}"\n'
+        f"instructions = {toml_multiline(body)}\n"
+    )
+
+
+def install_codex(home: Path, scope: str, project_dir: Path, python_exe: str) -> Path:
+    base = (project_dir / ".codex") if scope == "project" else (home / ".codex")
+    agents_dir = base / "agents"
+    skills_dir = (project_dir / ".agents" / "skills") if scope == "project" else (base / "skills")
+    agents_dir.mkdir(parents=True, exist_ok=True)
+    skills_dir.mkdir(parents=True, exist_ok=True)
+
+    for agent_file in sorted((BUNDLE_DIR / "agents").glob("*.md")):
+        toml_text = convert_agent_to_codex_toml(agent_file.read_text(encoding="utf-8"))
+        (agents_dir / f"{agent_file.stem}.toml").write_text(toml_text, encoding="utf-8")
+
+    for skill_dir in sorted((BUNDLE_DIR / "skills").iterdir()):
+        if skill_dir.is_dir():
+            target_skill = skills_dir / skill_dir.name
+            if target_skill.exists():
+                shutil.rmtree(target_skill)
+            shutil.copytree(skill_dir, target_skill)
+
+    agents_md = (project_dir / "AGENTS.md") if scope == "project" else (base / "AGENTS.md")
+    existing_md = agents_md.read_text(encoding="utf-8") if agents_md.exists() else ""
+    merged_md = merge_marked_block(existing_md, build_combined_rules_md(), MD_START, MD_END)
+    agents_md.write_text(merged_md, encoding="utf-8")
+
+    config_toml = base / "config.toml"
+    existing_toml = config_toml.read_text(encoding="utf-8") if config_toml.exists() else ""
+    mcp_block = (
+        "[mcp_servers.graphify]\n"
+        f'command = "{toml_escape_basic(python_exe)}"\n'
+        'args = ["-u", "-m", "graphify.serve"]\n'
+        "\n"
+        "[mcp_servers.graphify.env]\n"
+        'PYTHONIOENCODING = "utf-8"\n'
+        'PYTHONUTF8 = "1"'
+    )
+    merged_toml = merge_marked_block(existing_toml, mcp_block, TOML_START, TOML_END)
+    config_toml.write_text(merged_toml, encoding="utf-8")
+    return base
+
+
+def uninstall_codex(home: Path, scope: str, project_dir: Path) -> None:
+    base = (project_dir / ".codex") if scope == "project" else (home / ".codex")
+    skills_dir = (project_dir / ".agents" / "skills") if scope == "project" else (base / "skills")
+    for agent_file in (BUNDLE_DIR / "agents").glob("*.md"):
+        target = base / "agents" / f"{agent_file.stem}.toml"
+        if target.exists():
+            target.unlink()
+    for skill_dir in (BUNDLE_DIR / "skills").iterdir():
+        if skill_dir.is_dir():
+            target = skills_dir / skill_dir.name
+            if target.exists():
+                shutil.rmtree(target)
+    agents_md = (project_dir / "AGENTS.md") if scope == "project" else (base / "AGENTS.md")
+    if agents_md.exists():
+        cleaned = remove_marked_block(agents_md.read_text(encoding="utf-8"), MD_START, MD_END)
+        agents_md.write_text(cleaned, encoding="utf-8")
+    config_toml = base / "config.toml"
+    if config_toml.exists():
+        cleaned = remove_marked_block(config_toml.read_text(encoding="utf-8"), TOML_START, TOML_END)
+        config_toml.write_text(cleaned, encoding="utf-8")
+    print(f"  [SILINDI] OpenAI Codex bileşenleri temizlendi: {base}")
+
+
+def select_targets_interactive(home: Path) -> list[str]:
+    detected = []
+    if (home / ".gemini").exists():
+        detected.append("antigravity")
+    if (home / ".claude").exists():
+        detected.append("claude")
+    if (home / ".codex").exists():
+        detected.append("codex")
+
+    print("\nKurulum hedefini seçin:")
+    print("  1) Antigravity" + (" (tespit edildi)" if "antigravity" in detected else ""))
+    print("  2) Claude Code" + (" (tespit edildi)" if "claude" in detected else ""))
+    print("  3) OpenAI Codex CLI" + (" (tespit edildi)" if "codex" in detected else ""))
+    print("  4) Hepsi (Antigravity + Claude Code + OpenAI Codex)")
+    choice = input("Seçiminiz [4]: ").strip() or "4"
+    mapping = {
+        "1": ["antigravity"],
+        "2": ["claude"],
+        "3": ["codex"],
+        "4": ["antigravity", "claude", "codex"],
+    }
+    return mapping.get(choice, ["antigravity", "claude", "codex"])
+
+
+def print_post_install_notices(targets: list[str], deps: dict[str, bool]) -> None:
+    print("\n" + "=" * 64)
+    print("KURULUM SONRASI GEREKLİ / ÖNERİLEN BAĞIMLILIKLAR")
+    print("=" * 64)
+
+    if not deps.get("graphify", False):
+        print("\n[ZORUNLU] Graphify (graphifyy) kurulumu:")
+        print("  Kod bilgi grafı ve Graphify MCP sunucusu için şu komutu çalıştırın:")
+        print("    pip install graphifyy")
+    else:
+        print("\n[OK] Graphify (graphifyy) kurulu ve MCP sunucusu yapılandırıldı.")
+
+    print("\n[FLUTTER DEVELOPER BİLDİRİMİ] flutter-specialist kuralları kuruldu.")
+    if "antigravity" in targets and not deps.get("agy_flutter_plugin", False):
+        print("  • Antigravity için: Agent Marketplace üzerinden resmi 'Flutter' eklentisini")
+        print("    (flutter_dart-mcp-server + resmi Flutter/Dart skill'leri) indirmeniz gerekir.")
+    if any(t in targets for t in ("claude", "codex")):
+        print("  • Claude Code / Codex için: Flutter SDK (3.35+ / Dart 3.9+) kurulu olmalı ve")
+        print("    resmi Dart MCP sunucusu ('dart mcp-server') etkinleştirilmelidir.")
+    if not deps.get("flutter_sdk", False):
+        print("  • Flutter SDK sistem PATH'inde bulunamadı: https://docs.flutter.dev/get-started")
+
+    if not deps.get("notebooklm", False):
+        print("\n[OPSİYONEL] NotebookLM Researcher (researcher ajanı):")
+        print("  Kullanmak isterseniz: pip install notebooklm-mcp-cli && nlm login")
+
+    print("=" * 64)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        description="Antigravity Dev Team — Antigravity, Claude Code ve OpenAI Codex kurulum aracı."
+    )
+    parser.add_argument(
+        "--target",
+        choices=["antigravity", "claude", "codex", "all"],
+        default=None,
+        help="Kurulum yapılacak platform (varsayılan: interaktif seçim veya --non-interactive modunda 'all').",
+    )
+    parser.add_argument(
+        "--scope",
+        choices=["global", "project"],
+        default="global",
+        help="Kurulum kapsamı: global (ev dizini) veya project (proje dizini).",
+    )
+    parser.add_argument(
+        "--project-dir",
+        default=os.getcwd(),
+        help="--scope project kullanıldığında hedef proje dizini.",
+    )
+    parser.add_argument(
+        "--python",
+        default=sys.executable,
+        help="MCP ve hook komutlarında kullanılacak Python yürütülebilir yolu.",
+    )
+    parser.add_argument(
+        "--install-graphify",
+        action="store_true",
+        help="Graphify eksikse sormadan pip install graphifyy çalıştır.",
+    )
+    parser.add_argument(
+        "--skip-deps-check",
+        action="store_true",
+        help="Bağımlılık denetimini atla.",
+    )
+    parser.add_argument(
+        "--non-interactive",
+        action="store_true",
+        help="Kullanıcı girdisi beklemeden varsayılanlarla kur.",
+    )
+    parser.add_argument(
+        "--uninstall",
+        action="store_true",
+        help="Kurulu agy-dev-team bileşenlerini seçilen platform(lar)dan kaldır.",
+    )
+    args = parser.parse_args(argv)
+
+    if not BUNDLE_DIR.is_dir():
+        print(f"HATA: bundle dizini bulunamadı: {BUNDLE_DIR}", file=sys.stderr)
+        return 1
+
+    home = get_home_dir()
+    project_dir = Path(args.project_dir).resolve()
+    interactive = not args.non_interactive and sys.stdin.isatty()
+
+    if args.target is None:
+        targets = select_targets_interactive(home) if interactive else ["antigravity", "claude", "codex"]
+    elif args.target == "all":
+        targets = ["antigravity", "claude", "codex"]
+    else:
+        targets = [args.target]
+
+    if args.uninstall:
+        print(f"\nAntigravity Dev Team kaldırılıyor ({', '.join(targets)})...")
+        if "antigravity" in targets:
+            uninstall_antigravity(home, args.scope, project_dir)
+        if "claude" in targets:
+            uninstall_claude(home, args.scope, project_dir)
+        if "codex" in targets:
+            uninstall_codex(home, args.scope, project_dir)
+        print("Kaldırma tamamlandı.")
+        return 0
+
+    deps = (
+        {"graphify": True, "flutter_sdk": True, "dart_sdk": True, "agy_flutter_plugin": True, "notebooklm": True}
+        if args.skip_deps_check
+        else check_dependencies(home, interactive, args.install_graphify)
+    )
+
+    print(f"\nKurulum başlıyor (Kapsam: {args.scope}, Hedefler: {', '.join(targets)})...")
+    if "antigravity" in targets:
+        dest = install_antigravity(home, args.scope, project_dir, args.python)
+        print(f"  [OK] Antigravity kuruldu -> {dest}")
+    if "claude" in targets:
+        dest = install_claude(home, args.scope, project_dir, args.python)
+        print(f"  [OK] Claude Code kuruldu -> {dest}")
+    if "codex" in targets:
+        dest = install_codex(home, args.scope, project_dir, args.python)
+        print(f"  [OK] OpenAI Codex kuruldu -> {dest}")
+
+    if not args.skip_deps_check:
+        print_post_install_notices(targets, deps)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

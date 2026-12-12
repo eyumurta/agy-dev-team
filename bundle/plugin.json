@@ -1,0 +1,12 @@
+{
+  "name": "agy-dev-team",
+  "displayName": "Antigravity Dev Team",
+  "description": "Minimum token odaklı çoklu-ajan yazılım ekibi ve resmi Graphify (Tree-sitter AST/MCP) motoru: Master Planner, Flutter Specialist, Modular Coder, Dependency Mapper, QA Tester, Code Reviewer, Doc Writer ve NotebookLM Researcher.",
+  "version": "2.0.0",
+  "author": "Muhammed Selim Erkühük",
+  "suggestedPrompts": [
+    "Bu projenin mimarisini Graphify ile çıkar ve kritik modülleri özetle",
+    "Yeni bir özelliği modüler olarak planla, kodla ve doğrula",
+    "Bu Flutter projesinde mimariyi ve olası layout sorunlarını incele"
+  ]
+}

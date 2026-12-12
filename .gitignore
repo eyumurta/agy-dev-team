@@ -1,0 +1,11 @@
+__pycache__/
+*.py[cod]
+.cache/
+graphify-out/
+*.log
+.env
+.env.*
+config.local.json
+TELEGRAM_TASKS.txt
+AUDIT_REPORT.json
+CONVERSATION_AND_AUDIT_REPORT.md
