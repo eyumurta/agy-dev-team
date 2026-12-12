@@ -131,16 +131,165 @@ def toml_multiline(value: str) -> str:
     return f'"""\n{safe.strip()}\n"""'
 
 
-def check_dependencies(home: Path, interactive: bool, auto_install_graphify: bool) -> dict[str, bool]:
+def _venv_python_path(venv_dir: Path) -> Path:
+    if os.name == "nt":
+        return venv_dir / "Scripts" / "python.exe"
+    return venv_dir / "bin" / "python"
+
+
+def _venv_bin_path(venv_dir: Path, name: str) -> Path:
+    if os.name == "nt":
+        return venv_dir / "Scripts" / f"{name}.exe"
+    return venv_dir / "bin" / name
+
+
+def _get_managed_venv_dir(home: Path) -> Path:
+    return home / ".local" / "share" / PLUGIN_NAME / "venv"
+
+
+def _python_has_module(python_exe: str, module_name: str) -> bool:
+    try:
+        if os.path.normcase(os.path.abspath(python_exe)) == os.path.normcase(os.path.abspath(sys.executable)):
+            return importlib.util.find_spec(module_name) is not None
+    except Exception:
+        pass
+    try:
+        proc = subprocess.run(
+            [python_exe, "-c", f"import importlib.util, sys; sys.exit(0 if importlib.util.find_spec({module_name!r}) else 1)"],
+            capture_output=True,
+            timeout=10,
+            check=False,
+        )
+        return proc.returncode == 0
+    except Exception:
+        return False
+
+
+def _python_from_cli_shebang(cli_path: str) -> str | None:
+    try:
+        first_line = Path(cli_path).read_bytes().splitlines()[0].decode("utf-8", errors="ignore").strip()
+        if first_line.startswith("#!"):
+            cand = first_line[2:].strip().split()[0]
+            if cand and Path(cand).is_file() and _python_has_module(cand, "graphify"):
+                return cand
+    except Exception:
+        pass
+    return None
+
+
+def _find_graphify_python(home: Path, preferred_python: str) -> str | None:
+    if _python_has_module(preferred_python, "graphify"):
+        return preferred_python
+
+    managed_py = _venv_python_path(_get_managed_venv_dir(home))
+    if managed_py.is_file() and _python_has_module(str(managed_py), "graphify"):
+        return str(managed_py)
+
+    for tool_root in (
+        home / ".local" / "share" / "uv" / "tools",
+        home / ".local" / "share" / "pipx" / "venvs",
+        home / ".local" / "pipx" / "venvs",
+    ):
+        tool_py = _venv_python_path(tool_root / "graphifyy")
+        if tool_py.is_file() and _python_has_module(str(tool_py), "graphify"):
+            return str(tool_py)
+
+    cli_path = shutil.which("graphify")
+    if cli_path:
+        shebang_py = _python_from_cli_shebang(cli_path)
+        if shebang_py:
+            return shebang_py
+    return None
+
+
+def _link_graphify_cli(home: Path, venv_dir: Path) -> None:
+    if os.name == "nt":
+        return
+    src = _venv_bin_path(venv_dir, "graphify")
+    if not src.is_file():
+        return
+    local_bin = home / ".local" / "bin"
+    try:
+        local_bin.mkdir(parents=True, exist_ok=True)
+        dst = local_bin / "graphify"
+        if dst.is_symlink() or dst.exists():
+            if dst.is_symlink():
+                dst.unlink()
+            else:
+                return
+        dst.symlink_to(src)
+    except Exception:
+        pass
+
+
+def _install_graphify_isolated(home: Path, base_python: str) -> str | None:
+    """PEP 668 / Arch / CachyOS / Debian uyumlu izole Graphify kurulumu."""
+    venv_dir = _get_managed_venv_dir(home)
+    venv_py = _venv_python_path(venv_dir)
+    venv_dir.parent.mkdir(parents=True, exist_ok=True)
+
+    # 1. uv mevcutsa (en hızlı ve sistem pip'ine bağımlı değil)
+    uv_bin = shutil.which("uv")
+    if uv_bin:
+        print(f"-> Graphify izole ortama kuruluyor (uv -> {venv_dir})...")
+        p1 = subprocess.run([uv_bin, "venv", str(venv_dir)], check=False)
+        if p1.returncode == 0 and venv_py.is_file():
+            p2 = subprocess.run([uv_bin, "pip", "install", "--python", str(venv_py), "graphifyy"], check=False)
+            if p2.returncode == 0 and _python_has_module(str(venv_py), "graphify"):
+                _link_graphify_cli(home, venv_dir)
+                return str(venv_py)
+
+    # 2. Standart python -m venv (PEP 668 externally-managed-environment hatasına takılmaz)
+    print(f"-> Graphify izole sanal ortama kuruluyor (venv -> {venv_dir})...")
+    p_venv = subprocess.run([base_python, "-m", "venv", str(venv_dir)], check=False)
+    if p_venv.returncode == 0 and venv_py.is_file():
+        p_pip = subprocess.run([str(venv_py), "-m", "pip", "install", "graphifyy"], check=False)
+        if p_pip.returncode == 0 and _python_has_module(str(venv_py), "graphify"):
+            _link_graphify_cli(home, venv_dir)
+            return str(venv_py)
+
+    # 3. pipx mevcutsa
+    pipx_bin = shutil.which("pipx")
+    if pipx_bin:
+        print("-> Graphify pipx ile kuruluyor (pipx install graphifyy)...")
+        p_pipx = subprocess.run([pipx_bin, "install", "graphifyy"], check=False)
+        if p_pipx.returncode == 0:
+            found = _find_graphify_python(home, base_python)
+            if found:
+                return found
+
+    # 4. Son çare: standart pip install --user
+    p_user = subprocess.run([base_python, "-m", "pip", "install", "--user", "graphifyy"], check=False)
+    if p_user.returncode == 0 and _python_has_module(base_python, "graphify"):
+        return base_python
+
+    return None
+
+
+def _print_graphify_manual_hint() -> None:
+    print("  [UYARI] Otomatik Graphify kurulumu başarısız oldu (sistemde pip/venv kısıtı veya PEP 668 olabilir).")
+    if sys.platform.startswith("linux"):
+        print("  • Arch / CachyOS : sudo pacman -S uv && uv tool install graphifyy")
+        print("                     veya: sudo pacman -S python-pipx && pipx install graphifyy")
+        print("  • Debian / Ubuntu: sudo apt install python3-venv python3-pip && python3 install.py --install-graphify")
+        print("  • Fedora         : sudo dnf install python3-pip && python3 install.py --install-graphify")
+    else:
+        print("  • Manuel kurulum : pip install graphifyy  (veya: uv tool install graphifyy)")
+
+
+def check_dependencies(
+    home: Path,
+    interactive: bool,
+    auto_install_graphify: bool,
+    base_python: str,
+) -> dict[str, object]:
     """Graphify, Flutter/Dart ve opsiyonel NotebookLM bağımlılıklarını denetler."""
-    has_graphify = (
-        importlib.util.find_spec("graphify") is not None
-        or shutil.which("graphify") is not None
-    )
+    graphify_python = _find_graphify_python(home, base_python)
+    has_graphify = graphify_python is not None or shutil.which("graphify") is not None
     has_flutter_sdk = shutil.which("flutter") is not None
     has_dart_sdk = shutil.which("dart") is not None
     has_agy_flutter_plugin = (home / ".gemini" / "config" / "plugins" / "flutter").is_dir()
-    has_notebooklm = importlib.util.find_spec("notebooklm_tools") is not None
+    has_notebooklm = _python_has_module(base_python, "notebooklm_tools")
 
     print("\n=== Önkoşul ve Bağımlılık Denetimi ===")
     print(f"  [{'OK' if has_graphify else 'EKSIK'}] Graphify (graphifyy) — kod bilgi grafı & MCP sunucusu")
@@ -152,19 +301,20 @@ def check_dependencies(home: Path, interactive: bool, auto_install_graphify: boo
     if not has_graphify:
         should_install = auto_install_graphify
         if not should_install and interactive:
-            ans = input("\n[!] Graphify (graphifyy) yüklü değil. Şimdi 'pip install graphifyy' ile kurulsun mu? [E/h]: ").strip().lower()
+            ans = input("\n[!] Graphify (graphifyy) yüklü değil. İzole sanal ortama otomatik kurulsun mu? [E/h]: ").strip().lower()
             should_install = ans in ("", "e", "evet", "y", "yes")
         if should_install:
-            print("-> Graphify kuruluyor (pip install graphifyy)...")
-            proc = subprocess.run([sys.executable, "-m", "pip", "install", "graphifyy"], check=False)
-            has_graphify = proc.returncode == 0
-            if has_graphify:
-                print("  [OK] Graphify başarıyla kuruldu.")
+            installed_py = _install_graphify_isolated(home, base_python)
+            if installed_py:
+                graphify_python = installed_py
+                has_graphify = True
+                print(f"  [OK] Graphify başarıyla kuruldu ({installed_py}).")
             else:
-                print("  [UYARI] Otomatik kurulum başarısız oldu. Manuel kurun: pip install graphifyy")
+                _print_graphify_manual_hint()
 
     return {
         "graphify": has_graphify,
+        "graphify_python": graphify_python,
         "flutter_sdk": has_flutter_sdk,
         "dart_sdk": has_dart_sdk,
         "agy_flutter_plugin": has_agy_flutter_plugin,
@@ -460,17 +610,18 @@ def select_targets_interactive(home: Path) -> list[str]:
     return mapping.get(choice, ["antigravity", "claude", "codex"])
 
 
-def print_post_install_notices(targets: list[str], deps: dict[str, bool]) -> None:
+def print_post_install_notices(targets: list[str], deps: dict[str, object]) -> None:
     print("\n" + "=" * 64)
     print("KURULUM SONRASI GEREKLİ / ÖNERİLEN BAĞIMLILIKLAR")
     print("=" * 64)
 
     if not deps.get("graphify", False):
         print("\n[ZORUNLU] Graphify (graphifyy) kurulumu:")
-        print("  Kod bilgi grafı ve Graphify MCP sunucusu için şu komutu çalıştırın:")
-        print("    pip install graphifyy")
+        _print_graphify_manual_hint()
     else:
-        print("\n[OK] Graphify (graphifyy) kurulu ve MCP sunucusu yapılandırıldı.")
+        gpy = deps.get("graphify_python")
+        suffix = f" ({gpy})" if gpy else ""
+        print(f"\n[OK] Graphify (graphifyy) kurulu ve MCP sunucusu yapılandırıldı{suffix}.")
 
     print("\n[FLUTTER DEVELOPER BİLDİRİMİ] flutter-specialist kuralları kuruldu.")
     if "antigravity" in targets and not deps.get("agy_flutter_plugin", False):
@@ -512,8 +663,8 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument(
         "--python",
-        default=sys.executable,
-        help="MCP ve hook komutlarında kullanılacak Python yürütülebilir yolu.",
+        default=None,
+        help="MCP ve hook komutlarında kullanılacak Python yürütülebilir yolu (varsayılan: Graphify venv veya aktif Python).",
     )
     parser.add_argument(
         "--install-graphify",
@@ -563,21 +714,31 @@ def main(argv: list[str] | None = None) -> int:
         print("Kaldırma tamamlandı.")
         return 0
 
-    deps = (
-        {"graphify": True, "flutter_sdk": True, "dart_sdk": True, "agy_flutter_plugin": True, "notebooklm": True}
+    base_python = args.python or sys.executable
+    deps: dict[str, object] = (
+        {
+            "graphify": True,
+            "graphify_python": base_python,
+            "flutter_sdk": True,
+            "dart_sdk": True,
+            "agy_flutter_plugin": True,
+            "notebooklm": True,
+        }
         if args.skip_deps_check
-        else check_dependencies(home, interactive, args.install_graphify)
+        else check_dependencies(home, interactive, args.install_graphify, base_python)
     )
+
+    mcp_python = args.python or str(deps.get("graphify_python") or sys.executable)
 
     print(f"\nKurulum başlıyor (Kapsam: {args.scope}, Hedefler: {', '.join(targets)})...")
     if "antigravity" in targets:
-        dest = install_antigravity(home, args.scope, project_dir, args.python)
+        dest = install_antigravity(home, args.scope, project_dir, mcp_python)
         print(f"  [OK] Antigravity kuruldu -> {dest}")
     if "claude" in targets:
-        dest = install_claude(home, args.scope, project_dir, args.python)
+        dest = install_claude(home, args.scope, project_dir, mcp_python)
         print(f"  [OK] Claude Code kuruldu -> {dest}")
     if "codex" in targets:
-        dest = install_codex(home, args.scope, project_dir, args.python)
+        dest = install_codex(home, args.scope, project_dir, mcp_python)
         print(f"  [OK] OpenAI Codex kuruldu -> {dest}")
 
     if not args.skip_deps_check:
